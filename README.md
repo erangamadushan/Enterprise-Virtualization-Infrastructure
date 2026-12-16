@@ -38,11 +38,16 @@ The environment was built to gain practical experience in virtualization, Window
 ```
                             Internet
                                 │
-                          ISP Router
-                                │
-                        Port Forwarding
-                                │
                           No-IP DDNS
+                                │
+                    ────────────────────────
+                    AWS EC2 Relay (Ubuntu)
+                     frps (80, 443, 3389)
+                    ────────────────────────
+                                ▲
+                     Outbound FRP Tunnel (:7000)
+                        (Bypasses ISP CGNAT /
+                         No Port Forwarding)
                                 │
                     ────────────────────────
                     Proxmox VE Host
@@ -51,8 +56,9 @@ The environment was built to gain practical experience in virtualization, Window
      ┌──────────────┬──────────────┬───────────────┐
      │              │              │               │
  Windows Server  Windows Server  Ubuntu Server  TrueNAS
+ (frpc service)
      │
-     ├────────── TSplus Remote Access
+     ├────────── TSplus Remote Access (Web + RDP)
      │
      └────────── Windows Client Generator (.exe)
 
@@ -161,23 +167,35 @@ Configured networking using:
 
 - Linux Bridge Networking
 - Static IP Addressing
-- Router Port Forwarding
-- No-IP Dynamic DNS
+- CGNAT Traversal via Reverse Proxy Tunneling (`frp` on AWS EC2 Relay + Windows `frpc` service)
+- AWS EC2 Security Groups (`22`, `80`, `443`, `3389`, `7000`)
+- No-IP Dynamic DNS (pointed to AWS EC2 Relay IP for client-side VPN-free access)
 - Internal LAN Communication
 - Internet Connectivity
 
 ---
 
+## CGNAT Bypass & Reverse Tunneling (`frp`)
+
+To support end-user **TSplus Web (`80`/`443`)** and **Windows Client Generator `.exe` (`3389`)** behind an ISP without port forwarding (CGNAT), without requiring VPN software on client PCs:
+
+- Deployed an **Ubuntu AWS EC2** relay running **`frps`** (`systemd` service, token-authenticated, port-restricted to `80`, `443`, `3389`)
+- Configured **`frpc`** on **Windows Server 1** via Windows Task Scheduler (`SYSTEM`, auto-start on boot) establishing an outbound tunnel to the relay on port `7000`
+- Pointed **No-IP DDNS** to the AWS relay public IP so clients connect seamlessly via browser or `.exe`
+
+See [docs/cgnat-frp-relay.md](docs/cgnat-frp-relay.md) for the sanitized configuration guide.
+
+---
+
 ## Dynamic DNS
 
-Configured **No-IP Dynamic DNS** to allow remote connectivity despite dynamic public IP addresses.
+Configured **No-IP Dynamic DNS** mapped to the public relay endpoint to provide a static hostname for TSplus Web and `.exe` clients.
 
 Features:
 
-- Automatic IP updates
-- Static hostname
-- Reliable remote access
-- Internet connectivity without static IP
+- Static hostname for end-user `.exe` and web portal access
+- Decoupled from ISP CGNAT / dynamic WAN IP changes
+- Reliable remote connectivity without client-side VPN software
 
 ---
 
@@ -221,8 +239,9 @@ Infrastructure administration performed using:
 
 ## Networking
 
+- AWS EC2 (Ubuntu Relay)
+- `frp` (Fast Reverse Proxy — `frps` / `frpc`)
 - No-IP Dynamic DNS
-- Router Port Forwarding
 - Linux Bridge
 - TCP/IP
 
@@ -261,7 +280,8 @@ Infrastructure administration performed using:
 - Linux Bridge
 - Static IP Configuration
 - Dynamic DNS
-- Port Forwarding
+- CGNAT Traversal & Reverse Proxy Tunneling (`frp`)
+- Cloud Firewall / Security Groups
 - TCP/IP Networking
 
 ### Storage
@@ -375,6 +395,7 @@ Enterprise-Virtualization-Infrastructure
 │   └── network-topology.png
 │
 └── docs
+    ├── cgnat-frp-relay.md
     ├── installation.md
     ├── networking.md
     ├── backup.md
